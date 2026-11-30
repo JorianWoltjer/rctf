@@ -149,3 +149,48 @@ describe('local runner process', () => {
     expect(events.some(event => event?.type === 'inspection')).toBe(true)
   })
 })
+
+describe('local runner browser pinning', () => {
+  test('launches the build resolved by the install step', async () => {
+    let launchedBuildId: string | undefined
+    const launchBrowser = spyOn(
+      BrowserManager.prototype,
+      'launchBrowser'
+    ).mockImplementation(async function (this: BrowserManager, options) {
+      launchedBuildId = this.getResolvedBuildId(options.version)
+      throw new Error('stop')
+    })
+
+    try {
+      await runLocalChallenge({
+        action: 'run',
+        source: `
+          const { Challenge } = require('../types')
+          export const challenge = new Challenge({
+            timeoutMilliseconds: 5000,
+            browser: 'firefox',
+            browserVersion: 'beta',
+            inputs: {},
+            handler: async () => {},
+          })
+        `,
+        inputs: {},
+        job: {
+          challengeId: 'local-challenge',
+          configRevision: 'local',
+          userId: 'local-user',
+          submittedAt: new Date().toISOString(),
+          flags: [],
+          flag: 'rctf{local_test_flag}',
+          instancerInstances: [],
+        },
+        options: { live: false },
+        browserBuildId: 'beta_140.0b1',
+      })
+
+      expect(launchedBuildId).toBe('beta_140.0b1')
+    } finally {
+      launchBrowser.mockRestore()
+    }
+  })
+})

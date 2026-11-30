@@ -59,11 +59,22 @@ export const runLocalChallenge = async (
     request.options.live ? onLine : undefined
   )
 
+  const browserManager = new BrowserManager(browserCacheDir)
+  if (request.browserBuildId) {
+    browserManager.pinBuildId(
+      {
+        browser: challenge.config.browser,
+        version: challenge.config.browserVersion,
+      },
+      request.browserBuildId
+    )
+  }
+
   let succeeded = false
   try {
     await handleSubmission(
       loader,
-      new BrowserManager(browserCacheDir),
+      browserManager,
       { ...request.job, submittedAt: new Date(request.job.submittedAt) },
       request.inputs,
       output,
@@ -101,11 +112,17 @@ const handle = async (request: LocalRunnerRequest): Promise<boolean> => {
     return true
   }
   if (request.action === 'install') {
-    await new BrowserManager(process.env.BROWSER_CACHE_DIR).getBrowserPath({
+    const browserManager = new BrowserManager(process.env.BROWSER_CACHE_DIR)
+    const version = {
       browser: request.browser,
       version: request.browserVersion,
+    }
+    await browserManager.getBrowserPath(version)
+    emit({
+      type: 'installed',
+      buildId: browserManager.getResolvedBuildId(version)!,
     })
-    emit({ type: 'installed' })
+
     return true
   }
 

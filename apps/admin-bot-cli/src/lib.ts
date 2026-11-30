@@ -1,6 +1,7 @@
 import pc from 'picocolors'
+import { z } from 'zod/mini'
 import type { RegexRule } from '@rctf/admin-bot/src/core/pac'
-import type { LogLevel, LogPrefix } from '@rctf/admin-bot/src/core/output'
+import type { LogLevel } from '@rctf/admin-bot/src/core/output'
 
 export const errorMessage = (err: unknown): string =>
   err instanceof Error ? err.message : String(err)
@@ -84,12 +85,20 @@ export const collectPositionalInputs = (
   return inputs
 }
 
-interface LogEntry {
-  time: number
-  level: LogLevel
-  prefix: LogPrefix
-  line: string
-  extra: Record<string, unknown>
+const logEntrySchema = z.object({
+  time: z.number(),
+  level: z.enum(['info', 'warn', 'error', 'fatal']),
+  prefix: z.string(),
+  line: z.string(),
+  extra: z.catch(z.record(z.string(), z.unknown()), {}),
+})
+
+const parseLogEntry = (raw: string) => {
+  try {
+    return logEntrySchema.safeParse(JSON.parse(raw)).data
+  } catch {
+    return undefined
+  }
 }
 
 const formatTime = (time: number): string => {
@@ -117,7 +126,11 @@ export const renderLogs = (jsonl: string, verbose = false): string => {
     if (!raw) {
       continue
     }
-    const entry: LogEntry = JSON.parse(raw)
+    const entry = parseLogEntry(raw)
+    if (!entry) {
+      lines.push(raw)
+      continue
+    }
     const { id, ...extra } = entry.extra
     const prefix =
       id === undefined ? entry.prefix : `${formatExtra(id)} ${entry.prefix}`

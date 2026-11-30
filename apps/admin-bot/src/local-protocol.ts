@@ -29,6 +29,8 @@ export interface LocalRunRequest {
   inputs: Record<string, string>
   job: Omit<JobMetadata, 'submittedAt'> & { submittedAt: string }
   options: SubmissionOverrides & { live: boolean }
+  // build installed by the install step, the cache is read-only during runs
+  browserBuildId?: string
 }
 
 export type LocalRunnerRequest =
@@ -43,7 +45,7 @@ export interface LocalRunResult {
 
 export type LocalRunnerEvent =
   | { type: 'inspection'; inspection: LocalInspection }
-  | { type: 'installed' }
+  | { type: 'installed'; buildId: string }
   | { type: 'log'; line: string }
   | ({ type: 'result' } & LocalRunResult)
   | { type: 'error'; message: string }

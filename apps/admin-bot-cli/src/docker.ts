@@ -454,18 +454,24 @@ export const inspectInDocker = async (
 export const installInDocker = async (
   image: string,
   inspection: LocalInspection
-): Promise<void> => {
+): Promise<string> => {
   const response = await runProtocolRequest(image, {
     action: 'install',
     browser: inspection.browser,
     browserVersion: inspection.browserVersion,
   })
-  if (response.event?.type === 'error') {
-    throw new Error(response.event.message)
+  if (response.event?.type === 'installed' && response.exitCode === 0) {
+    return response.event.buildId
   }
-  if (response.event?.type !== 'installed' || response.exitCode !== 0) {
-    throw missingEventError('installed', response.stderr)
-  }
+
+  // images built before the install step reject the request
+  const cause =
+    response.event?.type === 'error'
+      ? response.event.message
+      : missingEventError('installed', response.stderr).message
+  throw new Error(
+    `Could not install ${inspection.browser} with ${image}: ${cause}\n\nIf this image is older than the CLI, run "docker pull ${image}" or rebuild it.`
+  )
 }
 
 export const runInDocker = async (

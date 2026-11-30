@@ -81,6 +81,15 @@ export class BrowserManager {
     }
   }
 
+  getResolvedBuildId(config: BrowserVersion): string | undefined {
+    return this.resolvedBuildIds.get(getKey(getVersion(config)))
+  }
+
+  // skips resolving the version selector, so a later release cannot change the build
+  pinBuildId(config: BrowserVersion, buildId: string): void {
+    this.resolvedBuildIds.set(getKey(getVersion(config)), buildId)
+  }
+
   private async downloadBrowser(
     browserVersion: Required<BrowserVersion>,
     key: string

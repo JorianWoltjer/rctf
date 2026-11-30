@@ -152,3 +152,23 @@ describe('renderLogs', () => {
     expect(output).toContain('\n    at handler (bot.ts:10:3)')
   })
 })
+
+describe('renderLogs with raw output', () => {
+  test('renders raw lines as text alongside structured entries', () => {
+    const structured = JSON.stringify({
+      time: 0,
+      level: 'info',
+      prefix: 'admin-bot',
+      line: 'finished visiting',
+    })
+    const output = stripVTControlCharacters(
+      renderLogs(['ready', structured, '{"partial":'].join('\n'))
+    )
+
+    expect(output.split('\n')).toEqual([
+      'ready',
+      expect.stringContaining('[admin-bot] finished visiting'),
+      '{"partial":',
+    ])
+  })
+})

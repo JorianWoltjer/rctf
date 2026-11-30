@@ -123,7 +123,7 @@ type Args = ParsedArgs<typeof args>
 
 interface Runner {
   inspect: (source: string) => Promise<LocalInspection>
-  install: (inspection: LocalInspection) => Promise<void>
+  install: (inspection: LocalInspection) => Promise<string | undefined>
   run: (
     request: LocalRunRequest,
     onLine: (line: string) => void
@@ -174,7 +174,7 @@ const hostRunner = async (cacheDir: string): Promise<Runner> => {
     await import('@rctf/admin-bot/src/local-runner')
   return {
     inspect: inspectLocalChallenge,
-    install: async () => {},
+    install: async () => undefined,
     run: (request, onLine) => runLocalChallenge(request, onLine, cacheDir),
   }
 }
@@ -184,10 +184,13 @@ const promptLocalTarget = async (
   verbose: boolean,
   history: string[]
 ): Promise<LocalTarget> => {
-  const discovered = await discoverLocalTargets(
-    configPath,
-    verbose ? message => log.warn(message) : undefined
-  )
+  const composeErrors: string[] = []
+  const discovered = await discoverLocalTargets(configPath, message => {
+    composeErrors.push(message)
+    if (verbose) {
+      log.warn(message)
+    }
+  })
   if (discovered.length === 1) {
     return discovered[0]!
   }
@@ -212,10 +215,14 @@ const promptLocalTarget = async (
     return discovered[index]!
   }
 
+  const reasons = composeErrors.join('\n\n')
   if (!isInteractive()) {
     throw new Error(
-      'No local target was discovered and none was given. Pass --target.'
+      `No local target was discovered and none was given. Pass --target.${reasons ? `\n\n${reasons}` : ''}`
     )
+  }
+  if (reasons && !verbose) {
+    log.warn(reasons)
   }
   const value = exitIfCancelled(
     await historyText({
@@ -349,11 +356,23 @@ const submit = async (args: Args): Promise<boolean> => {
   )
   await saveInputHistory(paths.data, localTarget, inputs).catch(() => undefined)
 
+  const installSpinner = spinner()
+  installSpinner.start(`Preparing ${inspection.browser}`)
+  let browserBuildId: string | undefined
+  try {
+    browserBuildId = await runner.install(inspection)
+  } catch (err) {
+    installSpinner.stop(pc.red(`Could not prepare ${inspection.browser}`))
+    throw err
+  }
+  installSpinner.stop(`Prepared ${inspection.browser}`)
+
   const flag = process.env.FLAG ?? DEFAULT_FLAG
   const request: LocalRunRequest = {
     action: 'run',
     source,
     inputs,
+    browserBuildId,
     job: {
       challengeId: 'local-challenge',
       configRevision: 'local',
@@ -375,16 +394,6 @@ const submit = async (args: Args): Promise<boolean> => {
       live: args.live,
     },
   }
-
-  const installSpinner = spinner()
-  installSpinner.start(`Preparing ${inspection.browser}`)
-  try {
-    await runner.install(inspection)
-  } catch (err) {
-    installSpinner.stop(pc.red(`Could not prepare ${inspection.browser}`))
-    throw err
-  }
-  installSpinner.stop(`Prepared ${inspection.browser}`)
 
   const timeoutDescription =
     timeoutOverride === 0

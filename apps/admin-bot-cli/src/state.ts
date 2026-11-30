@@ -1,29 +1,30 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { z } from 'zod'
+import { z } from 'zod/mini'
 import { normalizeInputHistory } from './history'
 
 const STATE_FILE = 'state.json'
 
-const historySchema = z
-  .array(z.string())
-  .transform(normalizeInputHistory)
-  .catch([])
+const historySchema = z.catch(
+  z.pipe(z.array(z.string()), z.transform(normalizeInputHistory)),
+  []
+)
 
 const stateSchema = z.object({
-  inputHistory: z
-    .object({
+  inputHistory: z.catch(
+    z.object({
       localTarget: historySchema,
-      inputs: z.record(z.string(), historySchema).catch({}),
-    })
-    .catch({ localTarget: [], inputs: {} }),
-  hostNetworkProbe: z
-    .object({ endpoint: z.string(), succeededAt: z.number() })
-    .optional()
-    .catch(undefined),
+      inputs: z.catch(z.record(z.string(), historySchema), {}),
+    }),
+    { localTarget: [], inputs: {} }
+  ),
+  hostNetworkProbe: z.catch(
+    z.optional(z.object({ endpoint: z.string(), succeededAt: z.number() })),
+    undefined
+  ),
 })
 
-export type CliState = z.infer<typeof stateSchema>
+export type CliState = z.output<typeof stateSchema>
 export type InputHistory = CliState['inputHistory']
 
 export const loadCliState = async (dataDir: string): Promise<CliState> => {
