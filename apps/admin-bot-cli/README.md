@@ -7,9 +7,7 @@ Use this CLI to run an admin bot submission against your local instance of a cha
 Download the bot configuration file (eg. `bot.ts` or `admin-bot.ts`) from the rCTF challenge page, then run the following:
 
 ```sh
-npx @rctf-v2/admin-bot-cli bot.ts
-# or, with Bun
-bunx --bun @rctf-v2/admin-bot-cli bot.ts
+bunx @rctf-v2/admin-bot-cli bot.ts
 ```
 
 <details>
@@ -17,8 +15,6 @@ bunx --bun @rctf-v2/admin-bot-cli bot.ts
 <summary>Global install</summary>
 
 ```sh
-npm install --global @rctf-v2/admin-bot-cli
-# or, with Bun
 bun install --global @rctf-v2/admin-bot-cli
 ```
 
@@ -30,7 +26,7 @@ rctf-admin-bot bot.ts
 
 </details>
 
-`npx` ([Node.js 18 or newer](https://nodejs.org/)) includes a bundled [Bun](https://bun.sh/) version and `bunx` runs it directly.
+Requires [Bun](https://bun.sh/).
 
 > [!NOTE]  
 > For the admin bot running in Docker to access `localhost`, [Host networking](https://docs.docker.com/engine/network/drivers/host/) must be enabled. This is checked at runtime.
@@ -40,7 +36,7 @@ rctf-admin-bot bot.ts
 The CLI prompts for each bot input interactively (with history support via <kbd>&uarr;</kbd>). You can also provide values through extra arguments. For example:
 
 ```sh
-npx @rctf-v2/admin-bot-cli bot.ts https://attacker.tld/exploit
+bunx @rctf-v2/admin-bot-cli bot.ts https://attacker.tld/exploit
 ```
 
 - [`--headful`](#show-the-browser-window) (aliases: `-g`, `--gui`): Makes the browser window GUI visible during a run. Useful for debugging a bot's actions
@@ -85,7 +81,7 @@ Pass `--restrict-domains` or `-r` to enforce the config unchanged, including for
 Run from a graphical session with `DISPLAY` set:
 
 ```sh
-npx @rctf-v2/admin-bot-cli bot.ts --headful
+bunx @rctf-v2/admin-bot-cli bot.ts --headful
 ```
 
 For a local display, the CLI forwards the X11 socket and, when present, Xauthority automatically. A TCP `DISPLAY` address is passed through unchanged.
@@ -98,7 +94,7 @@ For a local display, the CLI forwards the X11 socket and, when present, Xauthori
 Run the CLI inside a [WSL](https://learn.microsoft.com/en-us/windows/wsl/install) distribution with [Docker Desktop integration](https://docs.docker.com/desktop/features/wsl/) enabled:
 
 ```sh
-npx @rctf-v2/admin-bot-cli bot.ts --headful
+bunx @rctf-v2/admin-bot-cli bot.ts --headful
 ```
 
 The CLI forwards WSLg's `DISPLAY` and X11 socket automatically.
@@ -120,7 +116,7 @@ After XQuartz starts, allow local clients and run the CLI:
 
 ```sh
 /opt/X11/bin/xhost +localhost
-npx @rctf-v2/admin-bot-cli bot.ts --headful
+bunx @rctf-v2/admin-bot-cli bot.ts --headful
 ```
 
 Revoke access afterward:
@@ -137,14 +133,14 @@ Revoke access afterward:
 Start an X server such as [VcXsrv](https://sourceforge.net/projects/vcxsrv/), [GWSL](https://opticos.github.io/gwsl/), or [X410](https://x410.dev/), allow connections from Docker Desktop, then run:
 
 ```powershell
-npx @rctf-v2/admin-bot-cli bot.ts --headful
+bunx @rctf-v2/admin-bot-cli bot.ts --headful
 ```
 
 The container uses `host.docker.internal:0.0` by default. Set `DISPLAY` for another display number:
 
 ```powershell
 $env:DISPLAY = "host.docker.internal:1.0"
-npx @rctf-v2/admin-bot-cli bot.ts --headful
+bunx @rctf-v2/admin-bot-cli bot.ts --headful
 ```
 
 Use Windows Firewall to keep the X server off untrusted networks.
@@ -162,7 +158,7 @@ docker build -t rctf-admin-bot:local -f deploy/admin-bot/Dockerfile .
 Run with local docker image and local CLI build:
 
 ```sh
-RCTF_ADMIN_BOT_IMAGE=rctf-admin-bot:local bun packages/admin-bot-cli/src/cli.ts bot.ts
+RCTF_ADMIN_BOT_IMAGE=rctf-admin-bot:local bun apps/admin-bot-cli/src/cli.ts bot.ts
 ```
 
 Run tests:

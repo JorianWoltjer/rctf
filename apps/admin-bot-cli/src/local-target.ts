@@ -1,20 +1,13 @@
-import { readdir } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import {
   RegExpParser,
   visitRegExpAST,
   type AST,
 } from '@eslint-community/regexpp'
-import { parse } from 'yaml'
-import type { RegexRule } from '../../../apps/admin-bot/src/core/pac'
+import type { RegexRule } from '@rctf/admin-bot/src/core/pac'
+import type { JobMetadata } from '@rctf/admin-bot/src/types'
 import { runCommand } from './command'
-
-const COMPOSE_FILENAMES = [
-  'compose.yml',
-  'compose.yaml',
-  'docker-compose.yml',
-  'docker-compose.yaml',
-] as const
+import { errorMessage } from './lib'
 
 export interface LocalTarget {
   url: string
@@ -29,8 +22,19 @@ interface UrlOriginRange {
   end: number
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
+interface ComposeConfig {
+  services?: Record<
+    string,
+    {
+      ports?: {
+        target?: number
+        published?: string
+        host_ip?: string
+        protocol?: string
+      }[]
+    }
+  >
+}
 
 const parsePortNumber = (value: unknown): number | undefined => {
   const port = Number(value)
@@ -53,183 +57,61 @@ export const normalizeLocalTarget = (value: string): LocalTarget => {
   return { url: url.href }
 }
 
-const composeTargets = (document: unknown): LocalTarget[] => {
-  if (!isRecord(document) || !isRecord(document.services)) {
-    return []
-  }
-
+export const composeTargets = (config: ComposeConfig): LocalTarget[] => {
   const targets: LocalTarget[] = []
-  for (const [service, definition] of Object.entries(document.services)) {
-    if (!isRecord(definition) || !Array.isArray(definition.ports)) {
-      continue
-    }
-    for (const value of definition.ports) {
-      if (
-        !isRecord(value) ||
-        (value.protocol !== undefined && value.protocol !== 'tcp')
-      ) {
+  for (const [service, { ports = [] }] of Object.entries(
+    config.services ?? {}
+  )) {
+    for (const port of ports) {
+      const published = parsePortNumber(port.published)
+      if (!published || (port.protocol ?? 'tcp') !== 'tcp') {
         continue
       }
-      const published = parsePortNumber(value.published)
-      if (!published) {
-        continue
-      }
-      const host = connectableHost(
-        typeof value.host_ip === 'string' ? value.host_ip : undefined
-      )
-      const formattedHost = host.includes(':') ? `[${host}]` : host
+      const host = connectableHost(port.host_ip)
       targets.push({
-        url: `http://${formattedHost}:${published}/`,
+        url: `http://${host.includes(':') ? `[${host}]` : host}:${published}/`,
         service,
-        containerPort: parsePortNumber(value.target),
+        containerPort: port.target,
       })
     }
   }
   return targets
 }
 
-interface ComposeCommand {
-  command: string
-  arguments: string[]
-}
-
-type ComposeErrorReporter = (message: string) => void
-type ComposeConfigReader = (
-  directory: string,
-  reportError?: ComposeErrorReporter
-) => Promise<unknown | undefined>
-
-export interface DiscoverLocalTargetsOptions {
-  cwd?: string
-  readConfig?: ComposeConfigReader
-  reportComposeError?: ComposeErrorReporter
-}
-
-const COMPOSE_COMMANDS: ComposeCommand[] = [
-  { command: 'docker', arguments: ['compose'] },
-  { command: 'docker-compose', arguments: [] },
-]
-
-let composeCommand: Promise<ComposeCommand | undefined> | undefined
-
-const findComposeCommand = (): Promise<ComposeCommand | undefined> => {
-  composeCommand ??= (async () => {
-    for (const candidate of COMPOSE_COMMANDS) {
-      try {
-        const result = await runCommand(candidate.command, [
-          ...candidate.arguments,
-          'version',
-        ])
-        if (result.exitCode === 0) {
-          return candidate
-        }
-      } catch {
-        // Try the other supported Compose command.
-      }
-    }
-    return undefined
-  })()
-  return composeCommand
-}
-
-const readComposeConfig = async (
-  directory: string,
-  reportError?: ComposeErrorReporter
-): Promise<unknown | undefined> => {
-  const compose = await findComposeCommand()
-  if (!compose) {
-    return undefined
-  }
-
-  try {
-    const result = await runCommand(
-      compose.command,
-      [...compose.arguments, 'config'],
-      { captureStdout: true, cwd: directory }
-    )
-    if (result.exitCode !== 0) {
-      reportError?.(
-        `Docker Compose config failed in ${directory}:\n${result.stderr || `Exited with code ${result.exitCode}`}`
-      )
-      return undefined
-    }
-    try {
-      return parse(result.stdout)
-    } catch (error) {
-      reportError?.(
-        `Could not parse Docker Compose config in ${directory}:\n${error instanceof Error ? error.message : String(error)}`
-      )
-      return undefined
-    }
-  } catch (error) {
-    reportError?.(
-      `Could not run Docker Compose config in ${directory}:\n${error instanceof Error ? error.message : String(error)}`
-    )
-    return undefined
-  }
-}
-
-const isComposeFilename = (filename: string): boolean =>
-  COMPOSE_FILENAMES.some(candidate => candidate === filename)
-
-const composeDirectories = async (root: string): Promise<string[]> => {
-  let entries
-  try {
-    entries = await readdir(root, { withFileTypes: true })
-  } catch {
-    return []
-  }
-
-  const directories = entries.some(
-    entry => entry.isFile() && isComposeFilename(entry.name)
+const readComposeConfig = async (cwd: string): Promise<ComposeConfig> => {
+  const result = await runCommand(
+    'docker',
+    ['compose', 'config', '--format', 'json'],
+    { captureStdout: true, cwd }
   )
-    ? [root]
-    : []
-  const children = entries
-    .filter(entry => entry.isDirectory())
-    .map(entry => entry.name)
-    .sort()
-
-  for (const child of children) {
-    const directory = join(root, child)
-    try {
-      const childEntries = await readdir(directory, { withFileTypes: true })
-      if (
-        childEntries.some(
-          entry => entry.isFile() && isComposeFilename(entry.name)
-        )
-      ) {
-        directories.push(directory)
-      }
-    } catch {
-      // Ignore subdirectories that cannot be read.
-    }
+  if (result.exitCode !== 0) {
+    throw new Error(result.stderr || `Exited with code ${result.exitCode}`)
   }
-  return directories
+  return JSON.parse(result.stdout)
 }
 
 export const discoverLocalTargets = async (
   configPath: string,
-  options: DiscoverLocalTargetsOptions = {}
+  reportError?: (message: string) => void
 ): Promise<LocalTarget[]> => {
-  const cwd = options.cwd ?? process.cwd()
-  const readConfig = options.readConfig ?? readComposeConfig
-  const roots = [...new Set([dirname(resolve(configPath)), resolve(cwd)])]
-  const seen = new Set<string>()
-  const targets: LocalTarget[] = []
-  for (const root of roots) {
-    for (const directory of await composeDirectories(root)) {
-      if (!seen.has(directory)) {
-        seen.add(directory)
-        targets.push(
-          ...composeTargets(
-            await readConfig(directory, options.reportComposeError)
-          )
-        )
+  const targets = new Map<string, LocalTarget>()
+  for (const cwd of new Set([dirname(resolve(configPath)), process.cwd()])) {
+    let config: ComposeConfig
+    try {
+      config = await readComposeConfig(cwd)
+    } catch (err) {
+      reportError?.(
+        `Docker Compose config failed in ${cwd}:\n${errorMessage(err)}`
+      )
+      continue
+    }
+    for (const target of composeTargets(config)) {
+      if (!targets.has(target.url)) {
+        targets.set(target.url, target)
       }
     }
   }
-  return targets
+  return [...targets.values()]
 }
 
 // Convert input URL regexes to support arbitrary origin locally
@@ -553,13 +435,15 @@ export const localizePublicUrlRule = (rule: RegexRule): RegexRule => {
   }
 }
 
-export const localTargetToInstance = (target: LocalTarget) => {
+export const localTargetToInstance = (
+  target: LocalTarget
+): JobMetadata['instancerInstances'][number] => {
   const url = new URL(target.url)
   const https = url.protocol === 'https:'
   return {
     type: https ? 'https' : 'http',
     host: url.hostname,
     port: parsePortNumber(url.port) ?? (https ? 443 : 80),
-    ...(target.service ? { title: target.service } : {}),
+    title: target.service,
   }
 }

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { isCancel } from '@clack/core'
 import { PassThrough } from 'node:stream'
-import { historyText } from '../src/history-prompt'
+import { historyText } from '../../../apps/admin-bot-cli/src/history-prompt'
 
 test('Ctrl+D cancels and restores the cursor', async () => {
   const input = new PassThrough() as PassThrough & {

@@ -5,18 +5,17 @@ import { InputHistoryNavigator } from './history'
 
 updateSettings({ aliases: { '\x04': 'cancel' } })
 
-const symbols = {
-  active: '◆',
-  cancel: '■',
-  error: '▲',
-  submit: '◇',
-} as const
-
 const symbol = (state: State): string => {
-  if (state === 'cancel') return pc.red(symbols.cancel)
-  if (state === 'error') return pc.yellow(symbols.error)
-  if (state === 'submit') return pc.green(symbols.submit)
-  return pc.cyan(symbols.active)
+  switch (state) {
+    case 'cancel':
+      return pc.red('■')
+    case 'error':
+      return pc.yellow('▲')
+    case 'submit':
+      return pc.green('◇')
+    default:
+      return pc.cyan('◆')
+  }
 }
 
 interface HistoryTextOptions {
@@ -35,9 +34,7 @@ class HistoryTextPrompt extends TextPrompt {
     super({
       input: options.input,
       output: options.output,
-      validate: options.validate
-        ? value => options.validate!(value ?? '')
-        : undefined,
+      validate: value => options.validate?.(value ?? ''),
       placeholder: options.placeholder,
       render() {
         const bar = '│'

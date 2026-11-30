@@ -64,10 +64,10 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun-deps
         with:
-          install-args: --filter @rctf-v2/admin-bot-cli
+          install-args: --filter @rctf-v2/admin-bot-cli --filter admin-bot-cli-tests
       - run: bun run test:admin-bot-cli
       - run: bun run --filter '@rctf-v2/admin-bot-cli' build
-      - run: node packages/admin-bot-cli/dist/index.mjs --help
+      - run: bun apps/admin-bot-cli/dist/cli.js --help
 
   test-admin-bot-e2e:
     runs-on: ubuntu-24.04

@@ -1,10 +1,9 @@
 import pc from 'picocolors'
+import type { RegexRule } from '@rctf/admin-bot/src/core/pac'
+import type { LogLevel, LogPrefix } from '@rctf/admin-bot/src/core/output'
 
-export const DEFAULT_LOCAL_FLAG = 'rctf{local_test_flag}'
-
-export const localFlag = (
-  environment: Record<string, string | undefined> = process.env
-): string => environment.FLAG ?? DEFAULT_LOCAL_FLAG
+export const errorMessage = (err: unknown): string =>
+  err instanceof Error ? err.message : String(err)
 
 export const normalizeCliAliases = (args: string[]): string[] => {
   // citty argument parser does not support `--` aliases, implemented here before parsing
@@ -42,14 +41,13 @@ export const parseTimeout = (value: string | undefined): number | undefined => {
 export const shouldNormalizeInputRules = (
   args: Record<string, unknown>
 ): boolean => {
-  // Citty parses -n as the declared no-normalize option, but parses the long
-  // --no-normalize form as a negated synthetic normalize option.
+  // citty parses -n as the declared no-normalize option, but --no-normalize as a negated normalize
   return args['no-normalize'] !== true && args.normalize !== false
 }
 
 export const validateInput = (
   value: string,
-  rule: { pattern: string; flags?: string }
+  rule: RegexRule
 ): string | undefined => {
   if (!value.trim()) {
     return 'This field is required.'
@@ -58,19 +56,15 @@ export const validateInput = (
     if (!new RegExp(rule.pattern, rule.flags).test(value)) {
       return `Does not match the required format (${rule.pattern}).`
     }
-  } catch (error) {
-    return `The config contains an invalid regular expression: ${error instanceof Error ? error.message : String(error)}`
+  } catch (err) {
+    return `The config contains an invalid regular expression: ${errorMessage(err)}`
   }
   return undefined
 }
 
 export const collectPositionalInputs = (
-  entries: [string, { pattern: string; flags?: string }][],
-  values: string[],
-  validate: (
-    value: string,
-    rule: { pattern: string; flags?: string }
-  ) => string | undefined = validateInput
+  entries: [string, RegexRule][],
+  values: string[]
 ): Record<string, string> => {
   if (values.length > entries.length) {
     throw new Error(
@@ -81,7 +75,7 @@ export const collectPositionalInputs = (
   const inputs: Record<string, string> = {}
   for (const [index, value] of values.entries()) {
     const [name, rule] = entries[index]!
-    const error = validate(value, rule)
+    const error = validateInput(value, rule)
     if (error) {
       throw new Error(`Input "${name}": ${error}`)
     }
@@ -92,37 +86,10 @@ export const collectPositionalInputs = (
 
 interface LogEntry {
   time: number
-  level: 'info' | 'warn' | 'error' | 'fatal'
-  prefix: string
+  level: LogLevel
+  prefix: LogPrefix
   line: string
   extra: Record<string, unknown>
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-
-const parseLogEntry = (line: string): LogEntry | undefined => {
-  try {
-    const entry: unknown = JSON.parse(line)
-    if (
-      !isRecord(entry) ||
-      typeof entry.time !== 'number' ||
-      !['info', 'warn', 'error', 'fatal'].includes(String(entry.level)) ||
-      typeof entry.prefix !== 'string' ||
-      typeof entry.line !== 'string'
-    ) {
-      return undefined
-    }
-    return {
-      time: entry.time,
-      level: entry.level as LogEntry['level'],
-      prefix: entry.prefix,
-      line: entry.line,
-      extra: isRecord(entry.extra) ? entry.extra : {},
-    }
-  } catch {
-    return undefined
-  }
 }
 
 const formatTime = (time: number): string => {
@@ -131,7 +98,7 @@ const formatTime = (time: number): string => {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
-const levelColor = (level: LogEntry['level'], text: string): string => {
+const levelColor = (level: LogLevel, text: string): string => {
   if (level === 'error' || level === 'fatal') {
     return pc.red(text)
   }
@@ -147,20 +114,19 @@ const formatExtra = (value: unknown): string =>
 export const renderLogs = (jsonl: string, verbose = false): string => {
   const lines: string[] = []
   for (const raw of jsonl.split('\n')) {
-    const entry = parseLogEntry(raw)
-    if (!entry) {
+    if (!raw) {
       continue
     }
+    const entry: LogEntry = JSON.parse(raw)
     const { id, ...extra } = entry.extra
-    const renderedId = id === undefined ? undefined : formatExtra(id)
-    const renderedPrefix =
-      renderedId === undefined ? entry.prefix : `${renderedId} ${entry.prefix}`
+    const prefix =
+      id === undefined ? entry.prefix : `${formatExtra(id)} ${entry.prefix}`
 
     lines.push(
       [
         pc.dim(formatTime(entry.time)),
         levelColor(entry.level, entry.level.charAt(0).toUpperCase()),
-        pc.cyan(`[${renderedPrefix}]`),
+        pc.cyan(`[${prefix}]`),
         levelColor(entry.level, entry.line),
       ].join(' ')
     )

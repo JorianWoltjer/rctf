@@ -9,7 +9,6 @@ FROM build-base AS package-configs
 
 COPY package.json bun.lock ./
 COPY packages/build/package.json ./packages/build/
-COPY packages/admin-bot-cli/package.json ./packages/admin-bot-cli/
 COPY packages/config/package.json ./packages/config/
 COPY packages/db/package.json ./packages/db/
 COPY packages/scoring/package.json ./packages/scoring/
@@ -17,8 +16,10 @@ COPY packages/types/package.json ./packages/types/
 COPY packages/util/package.json ./packages/util/
 COPY tests/server/package.json ./tests/server/
 COPY tests/admin-bot/package.json ./tests/admin-bot/
+COPY tests/admin-bot-cli/package.json ./tests/admin-bot-cli/
 COPY tests/admin-bot-e2e/package.json ./tests/admin-bot-e2e/
 COPY apps/admin-bot/package.json ./apps/admin-bot/
+COPY apps/admin-bot-cli/package.json ./apps/admin-bot-cli/
 COPY apps/api/package.json ./apps/api/
 COPY apps/cli/package.json ./apps/cli/
 COPY apps/docs/package.json ./apps/docs/

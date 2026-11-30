@@ -3,24 +3,12 @@ import { stripVTControlCharacters } from 'node:util'
 import { parseArgs } from 'citty'
 import {
   collectPositionalInputs,
-  DEFAULT_LOCAL_FLAG,
-  localFlag,
   normalizeCliAliases,
   parseTimeout,
   renderLogs,
   shouldNormalizeInputRules,
   validateInput,
-} from '../src/lib'
-
-describe('localFlag', () => {
-  test('uses the default local flag', () => {
-    expect(localFlag({})).toBe(DEFAULT_LOCAL_FLAG)
-  })
-
-  test('uses the FLAG environment variable when set', () => {
-    expect(localFlag({ FLAG: 'ctf{custom_flag}' })).toBe('ctf{custom_flag}')
-  })
-})
+} from '../../../apps/admin-bot-cli/src/lib'
 
 describe('normalizeCliAliases', () => {
   test('normalizes the gui alias', () => {

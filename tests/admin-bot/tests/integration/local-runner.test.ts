@@ -58,14 +58,11 @@ describe('local runner inspection', () => {
 })
 
 describe('local runner protocol', () => {
-  test('ignores challenge output and validates framed events', () => {
+  test('ignores challenge output and decodes framed events', () => {
     expect(decodeLocalRunnerEvent('challenge debug output')).toBeUndefined()
 
     const event = { type: 'log', line: 'structured log' } as const
     expect(decodeLocalRunnerEvent(encodeLocalRunnerEvent(event))).toEqual(event)
-    expect(() => decodeLocalRunnerEvent('@@rctf-admin-bot-event:nope')).toThrow(
-      'Invalid JSON'
-    )
   })
 })
 

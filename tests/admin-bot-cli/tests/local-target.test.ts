@@ -1,122 +1,46 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import {
-  discoverLocalTargets,
+  composeTargets,
   localTargetToInstance,
   localizePublicUrlRule,
   normalizeLocalTarget,
-} from '../src/local-target'
+} from '../../../apps/admin-bot-cli/src/local-target'
 
-describe('Docker Compose target discovery', () => {
-  test('discovers normalized published TCP ports', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'rctf-target-'))
-    const configPath = join(directory, 'bot.ts')
-    await writeFile(configPath, '')
-    await writeFile(join(directory, 'docker-compose.yml'), '')
-
-    const readConfig = async () => ({
-      services: {
-        web: {
-          ports: [
-            { target: 8000, published: '8092', protocol: 'tcp' },
-            { target: 8001, protocol: 'tcp' },
-          ],
-        },
-        api: {
-          ports: [
-            {
-              target: 3000,
-              published: '8080',
-              host_ip: '127.0.0.1',
-              protocol: 'tcp',
-            },
-          ],
-        },
-        dns: {
-          ports: [{ target: 53, published: '5353', protocol: 'udp' }],
-        },
-      },
-    })
-
+describe('Docker Compose targets', () => {
+  test('maps published TCP ports to connectable URLs', () => {
     expect(
-      await discoverLocalTargets(configPath, { cwd: directory, readConfig })
+      composeTargets({
+        services: {
+          web: {
+            ports: [
+              { target: 8000, published: '8092', protocol: 'tcp' },
+              { target: 8001, protocol: 'tcp' },
+            ],
+          },
+          api: {
+            ports: [
+              {
+                target: 3000,
+                published: '8080',
+                host_ip: '127.0.0.1',
+                protocol: 'tcp',
+              },
+            ],
+          },
+          ipv6: {
+            ports: [{ target: 4000, published: '9090', host_ip: '::1' }],
+          },
+          dns: {
+            ports: [{ target: 53, published: '5353', protocol: 'udp' }],
+          },
+          worker: {},
+        },
+      })
     ).toEqual([
       { url: 'http://localhost:8092/', service: 'web', containerPort: 8000 },
       { url: 'http://127.0.0.1:8080/', service: 'api', containerPort: 3000 },
+      { url: 'http://[::1]:9090/', service: 'ipv6', containerPort: 4000 },
     ])
-  })
-
-  test('includes Compose projects one directory below each search root', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'rctf-target-'))
-    const configPath = join(directory, 'bot.ts')
-    const web = join(directory, 'web')
-    const api = join(directory, 'api')
-    const nested = join(web, 'nested')
-    await mkdir(nested, { recursive: true })
-    await mkdir(api)
-    await writeFile(configPath, '')
-    await writeFile(join(web, 'compose.yml'), '')
-    await writeFile(join(api, 'compose.yaml'), '')
-    await writeFile(join(nested, 'compose.yml'), '')
-
-    const configs = new Map<string, unknown>([
-      [
-        web,
-        {
-          services: {
-            web: { ports: [{ target: 3000, published: '8080' }] },
-          },
-        },
-      ],
-      [
-        api,
-        {
-          services: {
-            api: { ports: [{ target: 4000, published: '9090' }] },
-          },
-        },
-      ],
-      [
-        nested,
-        {
-          services: {
-            nested: { ports: [{ target: 5000, published: '10000' }] },
-          },
-        },
-      ],
-    ])
-
-    expect(
-      await discoverLocalTargets(configPath, {
-        cwd: directory,
-        readConfig: async composeDirectory => configs.get(composeDirectory),
-      })
-    ).toEqual([
-      { url: 'http://localhost:9090/', service: 'api', containerPort: 4000 },
-      { url: 'http://localhost:8080/', service: 'web', containerPort: 3000 },
-    ])
-  })
-
-  test('reports Compose errors when a reporter is provided', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'rctf-target-'))
-    const configPath = join(directory, 'bot.ts')
-    await writeFile(configPath, '')
-    await writeFile(join(directory, 'compose.yml'), '')
-    const errors: string[] = []
-
-    expect(
-      await discoverLocalTargets(configPath, {
-        cwd: directory,
-        readConfig: async (composeDirectory, reportError) => {
-          reportError?.(`Invalid Compose config in ${composeDirectory}`)
-          return undefined
-        },
-        reportComposeError: error => errors.push(error),
-      })
-    ).toEqual([])
-    expect(errors).toEqual([`Invalid Compose config in ${directory}`])
   })
 })
 

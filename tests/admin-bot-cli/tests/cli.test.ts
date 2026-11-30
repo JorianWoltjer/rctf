@@ -26,7 +26,7 @@ describe('CLI noninteractive inputs', () => {
       const child = Bun.spawn(
         [process.execPath, 'src/cli.ts', '--local', configPath],
         {
-          cwd: join(import.meta.dir, '..'),
+          cwd: join(import.meta.dir, '../../../apps/admin-bot-cli'),
           stdin: 'ignore',
           stdout: 'pipe',
           stderr: 'pipe',

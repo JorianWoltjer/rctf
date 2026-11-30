@@ -7,6 +7,7 @@
   "workspaces": {
     "packages": [
       "apps/admin-bot",
+      "apps/admin-bot-cli",
       "apps/api",
       "apps/cli",
       "apps/docs",
@@ -14,6 +15,7 @@
       "packages/*",
       "tests/server",
       "tests/admin-bot",
+      "tests/admin-bot-cli",
       "tests/admin-bot-e2e"
     ],
     "catalog": {
@@ -46,7 +48,7 @@
     "test:server:coverage": "cd tests/server && bun test --coverage",
     "test:admin-bot": "cd tests/admin-bot && bun test",
     "test:admin-bot:coverage": "cd tests/admin-bot && bun test --coverage",
-    "test:admin-bot-cli": "cd packages/admin-bot-cli && bun test",
+    "test:admin-bot-cli": "cd tests/admin-bot-cli && bun test",
     "test:admin-bot:e2e": "cd tests/admin-bot-e2e && bun test",
     "test:against-v1": "cd tests/test-against-v1 && bun run test",
     "test:dynamic-scoring": "cd tests/dynamic-scoring && bun run test",
