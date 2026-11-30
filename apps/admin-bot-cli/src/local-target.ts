@@ -80,12 +80,15 @@ export const composeTargets = (config: ComposeConfig): LocalTarget[] => {
   return targets
 }
 
+const COMPOSE_TIMEOUT_MS = 15_000
+
 const readComposeConfig = async (cwd: string): Promise<ComposeConfig> => {
   const result = await runCommand(
     'docker',
     ['compose', 'config', '--format', 'json'],
-    { captureStdout: true, cwd }
+    { captureStdout: true, cwd, timeoutMs: COMPOSE_TIMEOUT_MS }
   )
+
   if (result.exitCode !== 0) {
     throw new Error(result.stderr || `Exited with code ${result.exitCode}`)
   }
