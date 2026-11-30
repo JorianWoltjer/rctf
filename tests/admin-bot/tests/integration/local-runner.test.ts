@@ -110,3 +110,42 @@ describe('local runner failures', () => {
     }
   })
 })
+
+describe('local runner process', () => {
+  test('exits after the final event even with challenge timers active', async () => {
+    const source = `
+      const { Challenge } = require('../types')
+      setInterval(() => {}, 1000)
+      export const challenge = new Challenge({
+        timeoutMilliseconds: 5000,
+        inputs: {},
+        handler: async () => {},
+      })
+    `
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        `${import.meta.dir}/../../../../apps/admin-bot/src/local-runner.ts`,
+      ],
+      {
+        stdin: new TextEncoder().encode(
+          JSON.stringify({ action: 'inspect', source })
+        ),
+        stdout: 'pipe',
+        stderr: 'ignore',
+        env: { ...process.env, LOG_LEVEL: 'silent' },
+      }
+    )
+    const timer = setTimeout(() => child.kill(), 10_000)
+    const [exitCode, stdout] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+    ])
+    clearTimeout(timer)
+
+    expect(child.signalCode).toBeNull()
+    expect(exitCode).toBe(0)
+    const events = stdout.split('\n').map(decodeLocalRunnerEvent)
+    expect(events.some(event => event?.type === 'inspection')).toBe(true)
+  })
+})

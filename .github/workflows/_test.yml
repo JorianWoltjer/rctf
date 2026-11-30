@@ -67,7 +67,16 @@ jobs:
           install-args: --filter @rctf-v2/admin-bot-cli --filter admin-bot-cli-tests
       - run: bun run test:admin-bot-cli
       - run: bun run --filter '@rctf-v2/admin-bot-cli' build
-      - run: bun apps/admin-bot-cli/dist/cli.js --help
+      - name: Smoke test packed package
+        shell: bash
+        run: |
+          pack_dir="$RUNNER_TEMP/admin-bot-cli-pack"
+          mkdir -p "$pack_dir"
+          (cd apps/admin-bot-cli && bun pm pack --destination "$pack_dir")
+          cd "$pack_dir"
+          tar -xzf rctf-v2-admin-bot-cli-*.tgz
+          bin=$(bun -e "console.log(require('./package/package.json').bin['rctf-admin-bot'])")
+          bun "package/$bin" --help
 
   test-admin-bot-e2e:
     runs-on: ubuntu-24.04

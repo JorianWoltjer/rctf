@@ -73,17 +73,18 @@ const dockerEndpoint = async (): Promise<{
   }
 }
 
-let localDockerEndpointCheck: Promise<void> | undefined
+let localDockerEndpoint: Promise<string> | undefined
 
-export const ensureLocalDockerEndpoint = (): Promise<void> => {
-  localDockerEndpointCheck ??= dockerEndpoint().then(({ endpoint, source }) => {
+export const ensureLocalDockerEndpoint = (): Promise<string> => {
+  localDockerEndpoint ??= dockerEndpoint().then(({ endpoint, source }) => {
     if (!isLocalDockerEndpoint(endpoint)) {
       throw new Error(
         `${source} uses the non-local endpoint ${endpoint}. The admin-bot CLI requires a local Docker daemon for host networking and bind mounts. Switch to a local Docker context or pass --local.`
       )
     }
+    return endpoint
   })
-  return localDockerEndpointCheck
+  return localDockerEndpoint
 }
 
 const imageExists = async (image: string): Promise<boolean> => {
@@ -109,23 +110,27 @@ export const ensureDockerImage = async (
   return image
 }
 
-// avoid re-probing host networking on every run
+// avoid re-probing host networking on every run against the same daemon
 export const hasFreshHostNetworkSuccess = async (
-  dataDir: string
+  dataDir: string,
+  endpoint: string
 ): Promise<boolean> => {
-  const { hostNetworkSuccessAt } = await loadCliState(dataDir)
+  const { hostNetworkProbe } = await loadCliState(dataDir)
   const now = Date.now()
   return (
-    hostNetworkSuccessAt !== undefined &&
-    hostNetworkSuccessAt <= now &&
-    now - hostNetworkSuccessAt < HOST_NETWORK_CACHE_TTL_MS
+    hostNetworkProbe?.endpoint === endpoint &&
+    hostNetworkProbe.succeededAt <= now &&
+    now - hostNetworkProbe.succeededAt < HOST_NETWORK_CACHE_TTL_MS
   )
 }
 
-export const cacheHostNetworkSuccess = (dataDir: string): Promise<void> =>
+export const cacheHostNetworkSuccess = (
+  dataDir: string,
+  endpoint: string
+): Promise<void> =>
   updateCliState(dataDir, state => ({
     ...state,
-    hostNetworkSuccessAt: Date.now(),
+    hostNetworkProbe: { endpoint, succeededAt: Date.now() },
   }))
 
 export interface HostNetworkProbeResult {
@@ -200,13 +205,14 @@ export const probeHostNetworking = async (
   image: string,
   dataDir: string
 ): Promise<HostNetworkProbeResult> => {
-  if (await hasFreshHostNetworkSuccess(dataDir)) {
+  const endpoint = await ensureLocalDockerEndpoint()
+  if (await hasFreshHostNetworkSuccess(dataDir, endpoint)) {
     return { succeeded: true }
   }
 
   const result = await runHostNetworkProbe(image)
   if (result.succeeded) {
-    await cacheHostNetworkSuccess(dataDir).catch(() => undefined)
+    await cacheHostNetworkSuccess(dataDir, endpoint).catch(() => undefined)
   }
   return result
 }
@@ -250,11 +256,26 @@ export const probeDockerDisplay = async (image: string): Promise<void> => {
   }
 }
 
+const BROWSER_CACHE_MOUNT =
+  'type=volume,src=rctf-admin-bot-browser-cache,dst=/data/browser-cache'
+
+// challenge code must never get a writable cache, later runs would launch its binaries
+export const browserCacheArguments = (action: LocalRunnerRequest['action']) => {
+  switch (action) {
+    case 'inspect':
+      return []
+    case 'install':
+      return ['--mount', BROWSER_CACHE_MOUNT]
+    case 'run':
+      return ['--mount', `${BROWSER_CACHE_MOUNT},readonly`]
+  }
+}
+
 // mirrors the production admin-bot container limits
 const localRunnerArguments = (
   image: string,
   containerName: string,
-  displayArguments: string[] = []
+  extraArguments: string[]
 ): string[] => [
   'run',
   '--rm',
@@ -274,11 +295,9 @@ const localRunnerArguments = (
   '3g',
   '--pids-limit',
   '1024',
-  '--mount',
-  'type=volume,src=rctf-admin-bot-browser-cache,dst=/data/browser-cache',
   '--env',
   'LOG_LEVEL=silent',
-  ...displayArguments,
+  ...extraArguments,
   image,
   'bun',
   LOCAL_RUNNER,
@@ -336,7 +355,10 @@ const runProtocolRequest = async (
     return await new Promise((resolve, reject) => {
       const child = spawn(
         'docker',
-        localRunnerArguments(image, containerName, display?.args),
+        localRunnerArguments(image, containerName, [
+          ...browserCacheArguments(request.action),
+          ...(display?.args ?? []),
+        ]),
         { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }
       )
       const removeCleanupHandlers = registerContainerCleanup(
@@ -427,6 +449,23 @@ export const inspectInDocker = async (
     throw missingEventError('inspection', response.stderr)
   }
   return response.event.inspection
+}
+
+export const installInDocker = async (
+  image: string,
+  inspection: LocalInspection
+): Promise<void> => {
+  const response = await runProtocolRequest(image, {
+    action: 'install',
+    browser: inspection.browser,
+    browserVersion: inspection.browserVersion,
+  })
+  if (response.event?.type === 'error') {
+    throw new Error(response.event.message)
+  }
+  if (response.event?.type !== 'installed' || response.exitCode !== 0) {
+    throw missingEventError('installed', response.stderr)
+  }
 }
 
 export const runInDocker = async (

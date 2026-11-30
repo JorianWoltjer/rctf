@@ -3,6 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  browserCacheArguments,
   cacheHostNetworkSuccess,
   hasFreshHostNetworkSuccess,
   inspectInDocker,
@@ -46,40 +47,39 @@ describe('local runner protocol errors', () => {
 })
 
 describe('Docker host-network cache', () => {
-  const withCachedAt = async (hostNetworkSuccessAt: number) => {
+  const ENDPOINT = 'unix:///var/run/docker.sock'
+
+  const withProbe = async (succeededAt: number, endpoint = ENDPOINT) => {
     const directory = await mkdtemp(join(tmpdir(), 'rctf-docker-cache-'))
     await updateCliState(directory, state => ({
       ...state,
-      hostNetworkSuccessAt,
+      hostNetworkProbe: { endpoint, succeededAt },
     }))
     return directory
   }
 
   test('accepts successful probes for one hour', async () => {
-    expect(
-      await hasFreshHostNetworkSuccess(
-        await withCachedAt(Date.now() - 30 * MINUTE_MS)
-      )
-    ).toBe(true)
-    expect(
-      await hasFreshHostNetworkSuccess(
-        await withCachedAt(Date.now() - 61 * MINUTE_MS)
-      )
-    ).toBe(false)
+    const recent = await withProbe(Date.now() - 30 * MINUTE_MS)
+    const stale = await withProbe(Date.now() - 61 * MINUTE_MS)
+
+    expect(await hasFreshHostNetworkSuccess(recent, ENDPOINT)).toBe(true)
+    expect(await hasFreshHostNetworkSuccess(stale, ENDPOINT)).toBe(false)
+  })
+
+  test('rejects probes from another Docker daemon', async () => {
+    const directory = await withProbe(Date.now(), 'npipe:////./pipe/other')
+    expect(await hasFreshHostNetworkSuccess(directory, ENDPOINT)).toBe(false)
   })
 
   test('rejects missing, invalid, and future cache entries', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'rctf-docker-cache-'))
-    expect(await hasFreshHostNetworkSuccess(directory)).toBe(false)
+    expect(await hasFreshHostNetworkSuccess(directory, ENDPOINT)).toBe(false)
 
     await writeFile(join(directory, 'state.json'), 'invalid')
-    expect(await hasFreshHostNetworkSuccess(directory)).toBe(false)
+    expect(await hasFreshHostNetworkSuccess(directory, ENDPOINT)).toBe(false)
 
-    expect(
-      await hasFreshHostNetworkSuccess(
-        await withCachedAt(Date.now() + MINUTE_MS)
-      )
-    ).toBe(false)
+    const future = await withProbe(Date.now() + MINUTE_MS)
+    expect(await hasFreshHostNetworkSuccess(future, ENDPOINT)).toBe(false)
   })
 
   test('preserves input history when caching a successful probe', async () => {
@@ -90,10 +90,20 @@ describe('Docker host-network cache', () => {
     }
     await updateCliState(directory, state => ({ ...state, inputHistory }))
 
-    await cacheHostNetworkSuccess(directory)
+    await cacheHostNetworkSuccess(directory, ENDPOINT)
     const state = await loadCliState(directory)
     expect(state.inputHistory).toEqual(inputHistory)
-    expect(state.hostNetworkSuccessAt).toBeNumber()
+    expect(state.hostNetworkProbe?.endpoint).toBe(ENDPOINT)
+  })
+})
+
+describe('browser cache isolation', () => {
+  test('only the install step can write the shared browser cache', () => {
+    expect(browserCacheArguments('inspect')).toEqual([])
+    expect(browserCacheArguments('install').join(' ')).not.toContain('readonly')
+    expect(browserCacheArguments('run').join(' ')).toContain(
+      'dst=/data/browser-cache,readonly'
+    )
   })
 })
 

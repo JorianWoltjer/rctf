@@ -58,8 +58,9 @@ In a normal run, the CLI:
 1. Checks Docker and pulls the `ghcr.io/otter-sec/rctf/admin-bot` image
 2. Loads the given `bot.ts` to determine inputs and settings
 3. Collects inputs and discovers the locally running instance with `docker compose` (for [`ctx.job.instancerInstances`](https://rctf.osec.io/integrations/admin-bot/#instancer-integration))
-4. Runs the browser handler in a temporary container. Flag defaults to `rctf{local_test_flag}` and can be overridden with `FLAG` (for [`ctx.job.flags`](https://rctf.osec.io/integrations/admin-bot/#challenge-context))
-5. Prints the logs and result
+4. Downloads the config's browser into a shared cache volume, in a container that does not run the config
+5. Runs the browser handler in a temporary container with the cache mounted read-only. Flag defaults to `rctf{local_test_flag}` and can be overridden with `FLAG` (for [`ctx.job.flags`](https://rctf.osec.io/integrations/admin-bot/#challenge-context))
+6. Prints the logs and result
 
 ## Features
 
@@ -74,6 +75,14 @@ Pass `--restrict-domains` or `-r` to enforce the config unchanged, including for
 ### Show the browser window
 
 `--headful` shows the browser window. Docker mode requires an X11 display; `--headful --local` launches the browser directly on the host instead.
+
+> [!WARNING]
+> X11 does not isolate clients. A headful config can read and control every window on the display it is given. On Linux, run it against a nested X server such as [Xephyr](https://freedesktop.org/wiki/Software/Xephyr/) instead of your desktop session:
+>
+> ```sh
+> Xephyr :2 -screen 1280x800 &
+> DISPLAY=:2 bunx @rctf-v2/admin-bot-cli bot.ts --headful
+> ```
 
 <details>
 <summary>Linux (X11 or XWayland)</summary>

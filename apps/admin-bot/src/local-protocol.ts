@@ -8,11 +8,19 @@ export interface LocalInspection {
   requireInstancerInstancesRunning: boolean
   hasDomainRestrictions: boolean
   browser: 'chrome' | 'firefox'
+  browserVersion?: string
 }
 
 export interface LocalInspectRequest {
   action: 'inspect'
   source: string
+}
+
+// downloads the browser without evaluating challenge code
+export interface LocalInstallRequest {
+  action: 'install'
+  browser: LocalInspection['browser']
+  browserVersion?: string
 }
 
 export interface LocalRunRequest {
@@ -23,7 +31,10 @@ export interface LocalRunRequest {
   options: SubmissionOverrides & { live: boolean }
 }
 
-export type LocalRunnerRequest = LocalInspectRequest | LocalRunRequest
+export type LocalRunnerRequest =
+  | LocalInspectRequest
+  | LocalInstallRequest
+  | LocalRunRequest
 
 export interface LocalRunResult {
   succeeded: boolean
@@ -32,6 +43,7 @@ export interface LocalRunResult {
 
 export type LocalRunnerEvent =
   | { type: 'inspection'; inspection: LocalInspection }
+  | { type: 'installed' }
   | { type: 'log'; line: string }
   | ({ type: 'result' } & LocalRunResult)
   | { type: 'error'; message: string }

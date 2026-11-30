@@ -24,6 +24,7 @@ import {
   ensureDockerImage,
   ensureLocalDockerEndpoint,
   inspectInDocker,
+  installInDocker,
   probeDockerDisplay,
   probeHostNetworking,
   runInDocker,
@@ -122,6 +123,7 @@ type Args = ParsedArgs<typeof args>
 
 interface Runner {
   inspect: (source: string) => Promise<LocalInspection>
+  install: (inspection: LocalInspection) => Promise<void>
   run: (
     request: LocalRunRequest,
     onLine: (line: string) => void
@@ -161,6 +163,7 @@ const dockerRunner = async (
 
   return {
     inspect: source => inspectInDocker(image, source),
+    install: inspection => installInDocker(image, inspection),
     run: (request, onLine) => runInDocker(image, request, onLine),
   }
 }
@@ -171,6 +174,7 @@ const hostRunner = async (cacheDir: string): Promise<Runner> => {
     await import('@rctf/admin-bot/src/local-runner')
   return {
     inspect: inspectLocalChallenge,
+    install: async () => {},
     run: (request, onLine) => runLocalChallenge(request, onLine, cacheDir),
   }
 }
@@ -188,6 +192,11 @@ const promptLocalTarget = async (
     return discovered[0]!
   }
   if (discovered.length > 1) {
+    if (!isInteractive()) {
+      throw new Error(
+        `Multiple local targets were discovered (${discovered.map(target => target.url).join(', ')}). Pass --target.`
+      )
+    }
     const index = exitIfCancelled(
       await select({
         message: 'Local target',
@@ -283,6 +292,11 @@ const submit = async (args: Args): Promise<boolean> => {
     : await dockerRunner(paths.data, args.headful)
 
   intro(pc.bgCyan(pc.black(' rCTF admin bot ')))
+  if (args.headful && !args.local) {
+    log.warn(
+      'Headful runs connect the config to your X server, where it can read and control other windows. Point DISPLAY at a nested server such as Xephyr to isolate it.'
+    )
+  }
 
   const timeoutOverride = parseTimeout(args.timeout)
   const source = await readFile(configPath, 'utf8').catch(err => {
@@ -362,6 +376,16 @@ const submit = async (args: Args): Promise<boolean> => {
     },
   }
 
+  const installSpinner = spinner()
+  installSpinner.start(`Preparing ${inspection.browser}`)
+  try {
+    await runner.install(inspection)
+  } catch (err) {
+    installSpinner.stop(pc.red(`Could not prepare ${inspection.browser}`))
+    throw err
+  }
+  installSpinner.stop(`Prepared ${inspection.browser}`)
+
   const timeoutDescription =
     timeoutOverride === 0
       ? 'no timeout'
@@ -426,8 +450,9 @@ const main = defineCommand({
       outro(pc.green('The submission completed successfully.'))
     } else {
       outro(pc.red('The submission failed.'))
-      process.exitCode = 1
     }
+    // --local runs challenge timers in this process, they can outlive the handler
+    process.stdout.write('', () => process.exit(succeeded ? 0 : 1))
   },
 })
 

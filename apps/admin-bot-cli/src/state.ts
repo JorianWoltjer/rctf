@@ -17,7 +17,10 @@ const stateSchema = z.object({
       inputs: z.record(z.string(), historySchema).catch({}),
     })
     .catch({ localTarget: [], inputs: {} }),
-  hostNetworkSuccessAt: z.number().optional().catch(undefined),
+  hostNetworkProbe: z
+    .object({ endpoint: z.string(), succeededAt: z.number() })
+    .optional()
+    .catch(undefined),
 })
 
 export type CliState = z.infer<typeof stateSchema>

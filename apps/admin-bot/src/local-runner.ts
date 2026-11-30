@@ -36,6 +36,7 @@ export const inspectLocalChallenge = async (
       config.requireInstancerInstancesRunning === true,
     hasDomainRestrictions: hasDomainRestrictions(config),
     browser: config.browser ?? 'chrome',
+    browserVersion: config.browserVersion,
   }
 }
 
@@ -91,31 +92,42 @@ const emit = (event: LocalRunnerEvent): void => {
   process.stdout.write(`\n${encodeLocalRunnerEvent(event)}\n`)
 }
 
-const main = async (): Promise<void> => {
-  try {
-    const request: LocalRunnerRequest = JSON.parse(await Bun.stdin.text())
-    if (request.action === 'inspect') {
-      emit({
-        type: 'inspection',
-        inspection: await inspectLocalChallenge(request.source),
-      })
-      return
-    }
+const handle = async (request: LocalRunnerRequest): Promise<boolean> => {
+  if (request.action === 'inspect') {
+    emit({
+      type: 'inspection',
+      inspection: await inspectLocalChallenge(request.source),
+    })
+    return true
+  }
+  if (request.action === 'install') {
+    await new BrowserManager(process.env.BROWSER_CACHE_DIR).getBrowserPath({
+      browser: request.browser,
+      version: request.browserVersion,
+    })
+    emit({ type: 'installed' })
+    return true
+  }
 
-    const result = await runLocalChallenge(request, line =>
-      emit({ type: 'log', line })
-    )
-    emit({ type: 'result', ...result })
-    if (!result.succeeded) {
-      process.exitCode = 1
-    }
+  const result = await runLocalChallenge(request, line =>
+    emit({ type: 'log', line })
+  )
+  emit({ type: 'result', ...result })
+  return result.succeeded
+}
+
+const main = async (): Promise<void> => {
+  let succeeded = false
+  try {
+    succeeded = await handle(JSON.parse(await Bun.stdin.text()))
   } catch (err) {
     emit({
       type: 'error',
       message: err instanceof Error ? err.message : String(err),
     })
-    process.exitCode = 1
   }
+  // challenge timers can outlive a timed out handler, exit once stdout drains
+  process.stdout.write('', () => process.exit(succeeded ? 0 : 1))
 }
 
 if (import.meta.main) {

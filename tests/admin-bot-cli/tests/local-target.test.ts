@@ -6,6 +6,8 @@ import {
   normalizeLocalTarget,
 } from '../../../apps/admin-bot-cli/src/local-target'
 
+const ANY_ORIGIN = String.raw`[^\/?#\\]+(?=[\/?#\\]|$)`
+
 describe('Docker Compose targets', () => {
   test('maps published TCP ports to connectable URLs', () => {
     expect(
@@ -50,7 +52,7 @@ describe('local URL input rules', () => {
       pattern: '^https://challenge-[a-f0-9]+\\.example/notes/.*$',
     })
     expect(localized).toEqual({
-      pattern: '^https?://[^\\/?#\\\\]+/notes/.*$',
+      pattern: `^https?://${ANY_ORIGIN}/notes/.*$`,
     })
     const expression = new RegExp(localized.pattern, localized.flags)
     expect(expression.test('https://challenge-a1.example/notes/1')).toBe(true)
@@ -66,16 +68,16 @@ describe('local URL input rules', () => {
       pattern: '^https://[a-z0-9.-]+/notes/.*$',
     })
     expect(localized).toEqual({
-      pattern: '^https?://[^\\/?#\\\\]+/notes/.*$',
+      pattern: `^https?://${ANY_ORIGIN}/notes/.*$`,
     })
     const expression = new RegExp(localized.pattern, localized.flags)
     expect(expression.test('http://localhost:8092/notes/1')).toBe(true)
     expect(
       localizePublicUrlRule({ pattern: '^https://localhost:\\d+/review/.*$' })
-    ).toEqual({ pattern: '^https?://[^\\/?#\\\\]+/review/.*$' })
+    ).toEqual({ pattern: `^https?://${ANY_ORIGIN}/review/.*$` })
     expect(
       localizePublicUrlRule({ pattern: '^https://challenge.example/notes$' })
-    ).toEqual({ pattern: '^https?://[^\\/?#\\\\]+/notes$' })
+    ).toEqual({ pattern: `^https?://${ANY_ORIGIN}/notes$` })
   })
 
   test('supports escaped URL delimiters', () => {
@@ -85,7 +87,7 @@ describe('local URL input rules', () => {
         flags: 'i',
       })
     ).toEqual({
-      pattern: '^https?:\\/\\/[^\\/?#\\\\]+\\/.*$',
+      pattern: `^https?:\\/\\/${ANY_ORIGIN}\\/.*$`,
       flags: 'i',
     })
   })
@@ -97,7 +99,7 @@ describe('local URL input rules', () => {
         flags,
       })
       expect(localized).toEqual({
-        pattern: '^https?://[^\\/?#\\\\]+/notes$',
+        pattern: `^https?://${ANY_ORIGIN}/notes$`,
         flags,
       })
       const expression = new RegExp(localized.pattern, localized.flags)
@@ -119,7 +121,7 @@ describe('local URL input rules', () => {
 
   test('keeps an unrestricted URL suffix unrestricted', () => {
     const localized = localizePublicUrlRule({ pattern: '^https?://.*$' })
-    expect(localized).toEqual({ pattern: '^https?://[^\\/?#\\\\]+.*$' })
+    expect(localized).toEqual({ pattern: `^https?://${ANY_ORIGIN}.*$` })
 
     const expression = new RegExp(localized.pattern)
     expect(expression.test('http://localhost:3000')).toBe(true)
@@ -130,7 +132,7 @@ describe('local URL input rules', () => {
     expect(
       localizePublicUrlRule({ pattern: '^(https://challenge\\.example)$' })
     ).toEqual({
-      pattern: '^(https?://[^\\/?#\\\\]+)$',
+      pattern: `^(https?://${ANY_ORIGIN})$`,
     })
   })
 
@@ -138,7 +140,7 @@ describe('local URL input rules', () => {
     const grouped = localizePublicUrlRule({
       pattern: '^https://challenge\\.example(?:/notes|/admin)$',
     })
-    expect(grouped.pattern).toBe('^https?://[^\\/?#\\\\]+(?:/notes|/admin)$')
+    expect(grouped.pattern).toBe(`^https?://${ANY_ORIGIN}(?:/notes|/admin)$`)
     expect(() => new RegExp(grouped.pattern)).not.toThrow()
 
     const backreference = localizePublicUrlRule({
@@ -167,10 +169,10 @@ describe('local URL input rules', () => {
     }
 
     expect(localizePublicUrlRule(alternatives)).toEqual({
-      pattern: '^(https?://[^\\/?#\\\\]+|https?://[^\\/?#\\\\]+)/notes$',
+      pattern: `^(https?://${ANY_ORIGIN}|https?://${ANY_ORIGIN})/notes$`,
     })
     expect(localizePublicUrlRule(capturedAuthority)).toEqual({
-      pattern: '^https?://[^\\/?#\\\\]+/notes$',
+      pattern: `^https?://${ANY_ORIGIN}/notes$`,
     })
   })
 
@@ -187,7 +189,7 @@ describe('local URL input rules', () => {
       localizePublicUrlRule({
         pattern: '^https://a\\.example[/?]notes$',
       })
-    ).toEqual({ pattern: '^https?://[^\\/?#\\\\]+[/?]notes$' })
+    ).toEqual({ pattern: `^https?://${ANY_ORIGIN}[/?]notes$` })
   })
 
   test('leaves origin-dependent path backreferences unchanged', () => {
@@ -245,5 +247,34 @@ describe('local instance metadata', () => {
       host: 'localhost',
       port: 8443,
     })
+  })
+})
+
+describe('localized URL rule regressions', () => {
+  test('path lookaheads cannot be satisfied by backtracking into the authority', () => {
+    const { pattern, flags } = localizePublicUrlRule({
+      pattern: String.raw`^https://example\.com(?!/admin).*$`,
+    })
+    const rule = new RegExp(pattern, flags)
+
+    expect(rule.test('http://localhost:8080/notes')).toBe(true)
+    expect(rule.test('http://localhost:8080')).toBe(true)
+    expect(rule.test('http://localhost:8080/admin')).toBe(false)
+  })
+})
+
+describe('Docker Compose app protocols', () => {
+  test('uses HTTPS for ports marked app_protocol https', () => {
+    expect(
+      composeTargets({
+        services: {
+          web: {
+            ports: [{ target: 443, published: '8443', app_protocol: 'https' }],
+          },
+        },
+      })
+    ).toEqual([
+      { url: 'https://localhost:8443/', service: 'web', containerPort: 443 },
+    ])
   })
 })

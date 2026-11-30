@@ -31,6 +31,7 @@ interface ComposeConfig {
         published?: string
         host_ip?: string
         protocol?: string
+        app_protocol?: string
       }[]
     }
   >
@@ -68,8 +69,9 @@ export const composeTargets = (config: ComposeConfig): LocalTarget[] => {
         continue
       }
       const host = connectableHost(port.host_ip)
+      const scheme = port.app_protocol === 'https' ? 'https' : 'http'
       targets.push({
-        url: `http://${host.includes(':') ? `[${host}]` : host}:${published}/`,
+        url: `${scheme}://${host.includes(':') ? `[${host}]` : host}:${published}/`,
         service,
         containerPort: port.target,
       })
@@ -120,7 +122,8 @@ const URL_DELIMITER_CHARACTERS = ['/', '?', '#', '\\']
 const URL_DELIMITERS = new Set(
   URL_DELIMITER_CHARACTERS.map(character => character.codePointAt(0)!)
 )
-const ANY_ORIGIN = '[^\\/?#\\\\]+'
+// the boundary lookahead stops backtracking into the authority, so path lookaheads still see the path
+const ANY_ORIGIN = '[^\\/?#\\\\]+(?=[\\/?#\\\\]|$)'
 
 const isCharacter = (
   element: AST.Element | AST.QuantifiableElement,
